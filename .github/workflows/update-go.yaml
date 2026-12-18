@@ -1,0 +1,63 @@
+name: Update Go
+
+on:
+  schedule:
+    # Monthly on the 1st at 06:00 UTC
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update-go:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: stable
+
+      - name: Update Go version
+        id: update
+        run: |
+          before=$(awk '/^go / { print $2 }' go.mod)
+          go get go@latest
+          go mod tidy
+          after=$(awk '/^go / { print $2 }' go.mod)
+          if [ "$before" = "$after" ]; then
+            echo "Go version is already current ($before)"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          sed -i -E "s|^(FROM golang:)[^- ]+|\1${after}|" Dockerfile
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "version=${after}" >> "$GITHUB_OUTPUT"
+          echo "Updated go.mod from $before to $after"
+
+      - name: Run tests
+        if: steps.update.outputs.changed == 'true'
+        run: go test ./...
+
+      - name: Create pull request
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.update.outputs.version }}
+        run: |
+          branch="update-go-${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add go.mod go.sum Dockerfile
+          git commit -m "Update Go to ${VERSION}"
+          git push origin "$branch"
+          gh pr create \
+            --base main \
+            --head "$branch" \
+            --title "Update Go to ${VERSION}" \
+            --body "Bumps the Go version in \`go.mod\` and the \`golang\` Dockerfile image to ${VERSION}."

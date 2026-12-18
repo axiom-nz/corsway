@@ -8,3 +8,15 @@ updates:
       go-dependencies:
         patterns:
           - "*"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # The Go toolchain image is bumped together with go.mod by update-go.yaml.
+      - dependency-name: "golang"
+    groups:
+      docker-dependencies:
+        patterns:
+          - "*"
