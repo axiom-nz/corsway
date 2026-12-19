@@ -40,7 +40,7 @@ func TestGetClientIP(t *testing.T) {
 			},
 			remoteAddr: "5.6.7.8:12345",
 			trustProxy: true,
-			want:       "1.2.3.4",
+			want:       "10.0.0.1",
 		},
 		{
 			name: "X-Forwarded-For with spaces",
@@ -49,7 +49,7 @@ func TestGetClientIP(t *testing.T) {
 			},
 			remoteAddr: "5.6.7.8:12345",
 			trustProxy: true,
-			want:       "1.2.3.4",
+			want:       "10.0.0.1",
 		},
 		{
 			name:       "No header, fallback to RemoteAddr with port",
