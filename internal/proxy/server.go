@@ -1,10 +1,13 @@
 package proxy
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -54,10 +57,16 @@ type Server struct {
 	handler http.Handler
 }
 
-func NewProxy(cfg *config.Config, logger *log.Logger) *Server {
+func NewProxy(cfg *config.Config, logger *log.Logger, done <-chan struct{}) *Server {
+	server := &Server{
+		Config: cfg,
+		Logger: logger,
+	}
+
 	client := &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
+			DialContext:           server.dialContextSSRFGuard,
 			IdleConnTimeout:       90 * time.Second,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 10 * time.Second,
@@ -67,15 +76,63 @@ func NewProxy(cfg *config.Config, logger *log.Logger) *Server {
 		},
 	}
 
-	server := &Server{
-		Config: cfg,
-		Client: client,
-		Logger: logger,
-	}
+	server.Client = client
 
-	server.handler = middleware.Chain(cfg, server.handleProxy)
+	server.handler = middleware.Chain(cfg, server.handleProxy, done)
 
 	return server
+}
+
+// dialTimeout is the maximum time allowed for DNS resolution in dialContextSSRFGuard.
+const dialTimeout = 10 * time.Second
+
+// dialContextSSRFGuard dials the target address after rejecting SSRF-prone
+// hosts: literal or resolved IPs that are loopback, private, link-local, or
+// unspecified are blocked. The connection is made to an IP the guard has
+// already vetted, so the check and the dial share a single DNS resolution:
+// there is no second lookup for an attacker-controlled resolver to rebind
+// between.
+func (s *Server) dialContextSSRFGuard(ctx context.Context, network, addr string) (net.Conn, error) {
+	if s.Config.AllowPrivate {
+		var d net.Dialer
+		return d.DialContext(ctx, network, addr)
+	}
+
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid address %q: %w", addr, err)
+	}
+
+	var ips []net.IPAddr
+	if ip := net.ParseIP(host); ip != nil {
+		ips = []net.IPAddr{{IP: ip}}
+	} else {
+		resolveCtx, cancel := context.WithTimeout(ctx, dialTimeout)
+		defer cancel()
+		ips, err = net.DefaultResolver.LookupIPAddr(resolveCtx, host)
+		if err != nil {
+			return nil, fmt.Errorf("cannot resolve %q: %w", host, err)
+		}
+	}
+
+	var target net.IP
+	for _, ipAddr := range ips {
+		if isBlockedIP(ipAddr.IP) {
+			return nil, fmt.Errorf("blocked host %q: %s resolves to blocked address %s", host, host, ipAddr.IP)
+		}
+		if target == nil {
+			target = ipAddr.IP
+		}
+	}
+
+	var d net.Dialer
+	return d.DialContext(ctx, network, net.JoinHostPort(target.String(), port))
+}
+
+// isBlockedIP reports whether ip is loopback, private, link-local, or
+// unspecified.
+func isBlockedIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -126,16 +183,29 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	resp, err := s.Client.Do(req)
 	if err != nil {
 		log.Printf("Failed to fetch %q: %v", preparedURL, err)
-		if strings.Contains(err.Error(), "no such host") {
+		var dnsErr *net.DNSError
+		var netErr net.Error
+		switch {
+		case errors.As(err, &dnsErr):
 			http.Error(w, "Invalid host", http.StatusBadGateway)
-		} else if strings.Contains(err.Error(), "timeout") {
+		case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
 			http.Error(w, "Request timed out", http.StatusGatewayTimeout)
-		} else {
+		default:
 			http.Error(w, "Failed to fetch URL", http.StatusBadGateway)
 		}
 		return
 	}
 	defer resp.Body.Close()
+
+	// Reject responses that announce more bytes than the cap before any are
+	// sent: once headers are flushed, truncation can only surface as a
+	// transport abort. ContentLength is -1 for unknown-size bodies, which
+	// still truncate mid-stream.
+	if s.Config.MaxResponseBytes > 0 && resp.ContentLength > s.Config.MaxResponseBytes {
+		log.Printf("Response from %q announced %d bytes, over cap of %d", preparedURL, resp.ContentLength, s.Config.MaxResponseBytes)
+		http.Error(w, "Response too large", http.StatusBadGateway)
+		return
+	}
 
 	// Copy response headers, skipping hop-by-hop headers
 	for key, values := range resp.Header {
@@ -151,11 +221,25 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	s.setCORSHeaders(w, r)
 	w.WriteHeader(resp.StatusCode)
 
-	// Copy response body
-	written, err := io.Copy(w, resp.Body)
+	// Copy response body, capped at MaxResponseBytes when positive; a
+	// non-positive value means unlimited. The copy stops silently at the
+	// cap.
+	var src io.Reader = resp.Body
+	if s.Config.MaxResponseBytes > 0 {
+		src = io.LimitReader(resp.Body, s.Config.MaxResponseBytes)
+	}
+	written, err := io.Copy(w, src)
 	if err != nil {
 		log.Printf("Error copying response for %q after %d bytes: %v", preparedURL, written, err)
 		return
+	}
+	if s.Config.MaxResponseBytes > 0 {
+		// Probe one byte past the cap so a body of exactly the cap size
+		// is not reported as truncated.
+		var probe [1]byte
+		if n, _ := resp.Body.Read(probe[:]); n > 0 {
+			log.Printf("Response from %q truncated at %d bytes", preparedURL, written)
+		}
 	}
 
 	log.Printf("Proxied %d bytes from %q", written, preparedURL)
