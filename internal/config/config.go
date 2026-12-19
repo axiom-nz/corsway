@@ -92,9 +92,11 @@ func Load(args []string) (*Config, error) {
 	}
 
 	if trimmed := strings.TrimSpace(whitelist); trimmed != "" {
-		cfg.OriginWhitelist = strings.Split(trimmed, ",")
-	} else {
-		cfg.OriginWhitelist = []string{}
+		for _, entry := range strings.Split(trimmed, ",") {
+			if entry = strings.TrimSpace(entry); entry != "" {
+				cfg.OriginWhitelist = append(cfg.OriginWhitelist, entry)
+			}
+		}
 	}
 
 	return &cfg, nil
