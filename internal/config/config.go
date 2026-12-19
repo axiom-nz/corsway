@@ -16,6 +16,9 @@ type Config struct {
 	MaxRequestBytes int64
 	OriginWhitelist []string
 	TrustProxy      bool
+	// UserAgents holds User-Agent strings to rotate through per request.
+	// When empty, the proxy uses its built-in pool.
+	UserAgents []string
 }
 
 // Load initialises the application configuration by processing inputs from
@@ -34,6 +37,7 @@ func Load(args []string) (*Config, error) {
 	}
 
 	var whitelist string
+	var userAgents string
 
 	fs := flag.NewFlagSet("corsway", flag.ContinueOnError)
 	fs.IntVar(&cfg.Port, "port", cfg.Port, "Port to listen on")
@@ -41,6 +45,7 @@ func Load(args []string) (*Config, error) {
 	fs.DurationVar(&cfg.RateLimitWindow, "rate-limit-window", cfg.RateLimitWindow, "Duration of the rate-limit window")
 	fs.Int64Var(&cfg.MaxRequestBytes, "max-request-bytes", cfg.MaxRequestBytes, "Maximum size of the request body in bytes")
 	fs.StringVar(&whitelist, "whitelist", "", "Comma-separated list of Origins to allow")
+	fs.StringVar(&userAgents, "user-agents", "", "User-Agent strings: a file path (one per line) or a comma-separated list")
 	fs.BoolVar(&cfg.TrustProxy, "trust-proxy", cfg.TrustProxy, "Trust X-Forwarded-For headers (use only behind a trusted proxy)")
 
 	if portVal := os.Getenv("PORT"); portVal != "" {
@@ -87,6 +92,10 @@ func Load(args []string) (*Config, error) {
 		cfg.TrustProxy = trustProxy
 	}
 
+	if userAgentsVal := os.Getenv("USER_AGENTS"); userAgentsVal != "" {
+		userAgents = userAgentsVal
+	}
+
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
@@ -99,5 +108,34 @@ func Load(args []string) (*Config, error) {
 		}
 	}
 
+	if trimmed := strings.TrimSpace(userAgents); trimmed != "" {
+		cfg.UserAgents = parseUserAgents(trimmed)
+	}
+
 	return &cfg, nil
+}
+
+// parseUserAgents parses the -user-agents value, which is either a file path
+// (one User-Agent per line, blank lines and #-comments ignored) or a
+// comma-separated list.
+func parseUserAgents(value string) []string {
+	var agents []string
+
+	data, err := os.ReadFile(value)
+	if err != nil {
+		// Not a readable file: treat as a comma-separated list.
+		for _, entry := range strings.Split(value, ",") {
+			if entry = strings.TrimSpace(entry); entry != "" {
+				agents = append(agents, entry)
+			}
+		}
+		return agents
+	}
+
+	for _, line := range strings.Split(string(data), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+			agents = append(agents, line)
+		}
+	}
+	return agents
 }
