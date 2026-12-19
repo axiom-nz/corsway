@@ -15,7 +15,11 @@ type clientData struct {
 	lastSeen time.Time
 }
 
-func limitRate(cfg *config.Config, next http.HandlerFunc) http.HandlerFunc {
+func limitRate(cfg *config.Config, next http.HandlerFunc, done <-chan struct{}) http.HandlerFunc {
+	if cfg.RateLimit <= 0 {
+		return next
+	}
+
 	var (
 		mu       sync.Mutex
 		clients  = make(map[string]*clientData)
@@ -25,14 +29,20 @@ func limitRate(cfg *config.Config, next http.HandlerFunc) http.HandlerFunc {
 	// Run rate limiter cleanup outside of the http request path
 	ticker := time.NewTicker(time.Minute)
 	go func() {
-		for range ticker.C {
-			mu.Lock()
-			for ip, data := range clients {
-				if time.Since(data.lastSeen) > 5*time.Minute {
-					delete(clients, ip)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				mu.Lock()
+				for ip, data := range clients {
+					if time.Since(data.lastSeen) > 5*time.Minute {
+						delete(clients, ip)
+					}
 				}
+				mu.Unlock()
+			case <-done:
+				return
 			}
-			mu.Unlock()
 		}
 	}()
 

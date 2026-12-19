@@ -12,12 +12,14 @@ import (
 )
 
 type Config struct {
-	Port            int
-	RateLimit       int
-	RateLimitWindow time.Duration
-	MaxRequestBytes int64
-	OriginWhitelist []string
-	TrustProxy      bool
+	Port             int
+	RateLimit        int
+	RateLimitWindow  time.Duration
+	MaxRequestBytes  int64
+	MaxResponseBytes int64
+	OriginWhitelist  []string
+	TrustProxy       bool
+	AllowPrivate     bool
 	// UserAgents holds User-Agent strings to rotate through per request.
 	// When empty, the proxy uses its built-in pool.
 	UserAgents []string
@@ -31,11 +33,12 @@ type Config struct {
 //  3. Internal hardcoded defaults
 func Load(args []string) (*Config, error) {
 	cfg := Config{
-		Port:            8080,
-		RateLimit:       20,
-		RateLimitWindow: 5 * time.Minute,
-		MaxRequestBytes: 10 << 20,
-		TrustProxy:      false,
+		Port:             8080,
+		RateLimit:        20,
+		RateLimitWindow:  5 * time.Minute,
+		MaxRequestBytes:  10 << 20,
+		MaxResponseBytes: 50 << 20,
+		TrustProxy:       false,
 	}
 
 	var whitelist string
@@ -46,9 +49,11 @@ func Load(args []string) (*Config, error) {
 	fs.IntVar(&cfg.RateLimit, "rate-limit", cfg.RateLimit, "Maximum number of requests per rate-limit-window to allow")
 	fs.DurationVar(&cfg.RateLimitWindow, "rate-limit-window", cfg.RateLimitWindow, "Duration of the rate-limit window")
 	fs.Int64Var(&cfg.MaxRequestBytes, "max-request-bytes", cfg.MaxRequestBytes, "Maximum size of the request body in bytes")
+	fs.Int64Var(&cfg.MaxResponseBytes, "max-response-bytes", cfg.MaxResponseBytes, "Maximum size of the response body in bytes")
 	fs.StringVar(&whitelist, "whitelist", "", "Comma-separated list of Origins to allow")
 	fs.StringVar(&userAgents, "user-agents", "", "User-Agent strings: a file path (one per line) or a comma-separated list")
 	fs.BoolVar(&cfg.TrustProxy, "trust-proxy", cfg.TrustProxy, "Trust X-Forwarded-For headers (use only behind a trusted proxy)")
+	fs.BoolVar(&cfg.AllowPrivate, "allow-private", cfg.AllowPrivate, "Allow proxying to private/loopback hosts")
 
 	if portVal := os.Getenv("PORT"); portVal != "" {
 		port, err := strconv.Atoi(portVal)
@@ -82,6 +87,14 @@ func Load(args []string) (*Config, error) {
 		cfg.MaxRequestBytes = maxRequestBytes
 	}
 
+	if maxResponseBytesVal := os.Getenv("MAX_RESPONSE_BYTES"); maxResponseBytesVal != "" {
+		maxResponseBytes, err := strconv.ParseInt(maxResponseBytesVal, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("invalid MAX_RESPONSE_BYTES environment variable: %v", err)
+		}
+		cfg.MaxResponseBytes = maxResponseBytes
+	}
+
 	if whitelistVal := os.Getenv("WHITELIST"); whitelistVal != "" {
 		whitelist = whitelistVal
 	}
@@ -92,6 +105,14 @@ func Load(args []string) (*Config, error) {
 			return nil, fmt.Errorf("invalid TRUST_PROXY environment variable: %v", err)
 		}
 		cfg.TrustProxy = trustProxy
+	}
+
+	if allowPrivateVal := os.Getenv("ALLOW_PRIVATE"); allowPrivateVal != "" {
+		allowPrivate, err := strconv.ParseBool(allowPrivateVal)
+		if err != nil {
+			return nil, fmt.Errorf("invalid ALLOW_PRIVATE environment variable: %v", err)
+		}
+		cfg.AllowPrivate = allowPrivate
 	}
 
 	if userAgentsVal := os.Getenv("USER_AGENTS"); userAgentsVal != "" {
