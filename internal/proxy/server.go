@@ -18,6 +18,18 @@ const (
 	defaultAcceptLanguage = "en-US,en;q=0.9"
 )
 
+// hopByHopHeaders are connection-specific headers that must not be
+// forwarded between the client and the proxied server.
+var hopByHopHeaders = map[string]bool{
+	"Connection":          true,
+	"Keep-Alive":          true,
+	"Proxy-Connection":    true,
+	"Transfer-Encoding":   true,
+	"Upgrade":             true,
+	"Proxy-Authenticate":  true,
+	"Proxy-Authorization": true,
+}
+
 type Server struct {
 	Config *config.Config
 	Client *http.Client
@@ -30,7 +42,6 @@ func NewProxy(cfg *config.Config, logger *log.Logger) *Server {
 	client := &http.Client{
 		Timeout: 30 * time.Second,
 		Transport: &http.Transport{
-			DisableKeepAlives:     true,
 			IdleConnTimeout:       90 * time.Second,
 			TLSHandshakeTimeout:   10 * time.Second,
 			ResponseHeaderTimeout: 10 * time.Second,
@@ -105,8 +116,11 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
-	// Copy response headers
+	// Copy response headers, skipping hop-by-hop headers
 	for key, values := range resp.Header {
+		if hopByHopHeaders[http.CanonicalHeaderKey(key)] {
+			continue
+		}
 		for _, value := range values {
 			w.Header().Add(key, value)
 		}
