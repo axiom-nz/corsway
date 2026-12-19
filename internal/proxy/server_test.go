@@ -25,9 +25,10 @@ func TestProxyIntegration(t *testing.T) {
 		RateLimit:       100,
 		RateLimitWindow: 1 * time.Minute,
 		MaxRequestBytes: 1024 * 1024,
+		AllowPrivate:    true,
 	}
 	logger := log.New(os.Stdout, "TEST: ", log.LstdFlags)
-	server := NewProxy(cfg, logger)
+	server := NewProxy(cfg, logger, make(chan struct{}))
 
 	testServer := httptest.NewServer(server)
 	defer testServer.Close()

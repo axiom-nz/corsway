@@ -42,7 +42,7 @@ func main() {
 		cfg.Port, cfg.RateLimit, cfg.RateLimitWindow, cfg.MaxRequestBytes, cfg.OriginWhitelist)
 
 	// Start server
-	handler := proxy.NewProxy(cfg, logger)
+	handler := proxy.NewProxy(cfg, logger, ctx.Done())
 	server := http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           handler,

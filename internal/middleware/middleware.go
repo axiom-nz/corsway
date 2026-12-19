@@ -10,9 +10,10 @@ import (
 	"github.com/axiom-nz/corsway/internal/config"
 )
 
-// Chain applies rate limiting, origin whitelisting, and request size limits to the given handler
-func Chain(cfg *config.Config, next http.HandlerFunc) http.HandlerFunc {
-	return limitRate(cfg, limitSources(cfg, limitSize(cfg, next)))
+// Chain applies rate limiting, origin whitelisting, and request size limits to the given handler.
+// The done channel signals the rate limiter's cleanup goroutine to stop.
+func Chain(cfg *config.Config, next http.HandlerFunc, done <-chan struct{}) http.HandlerFunc {
+	return limitRate(cfg, limitSources(cfg, limitSize(cfg, next)), done)
 }
 
 func limitSize(cfg *config.Config, next http.HandlerFunc) http.HandlerFunc {
