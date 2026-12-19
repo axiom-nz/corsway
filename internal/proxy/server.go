@@ -65,6 +65,12 @@ func NewProxy(cfg *config.Config, logger *log.Logger, done <-chan struct{}) *Ser
 
 	client := &http.Client{
 		Timeout: 30 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			return nil
+		},
 		Transport: &http.Transport{
 			DialContext:           server.dialContextSSRFGuard,
 			IdleConnTimeout:       90 * time.Second,
@@ -176,6 +182,7 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to create request", http.StatusInternalServerError)
 		return
 	}
+	req.ContentLength = r.ContentLength
 
 	s.setProxyHeaders(req, r)
 

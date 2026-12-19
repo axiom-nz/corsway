@@ -133,6 +133,22 @@ func Load(args []string) (*Config, error) {
 		cfg.UserAgents = parseUserAgents(trimmed)
 	}
 
+	if cfg.Port < 1 || cfg.Port > 65535 {
+		return nil, fmt.Errorf("port must be between 1 and 65535, got %d", cfg.Port)
+	}
+	if cfg.RateLimit < 0 {
+		return nil, fmt.Errorf("rate-limit must be >= 0, got %d", cfg.RateLimit)
+	}
+	if cfg.RateLimitWindow <= 0 {
+		return nil, fmt.Errorf("rate-limit-window must be > 0, got %v", cfg.RateLimitWindow)
+	}
+	if cfg.MaxRequestBytes <= 0 {
+		return nil, fmt.Errorf("max-request-bytes must be > 0, got %d", cfg.MaxRequestBytes)
+	}
+	if cfg.MaxResponseBytes < 0 {
+		return nil, fmt.Errorf("max-response-bytes must be >= 0, got %d", cfg.MaxResponseBytes)
+	}
+
 	return &cfg, nil
 }
 

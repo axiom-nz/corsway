@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"mime"
 	"net/http"
 	"os"
 	"os/signal"
@@ -16,13 +15,6 @@ import (
 	"github.com/axiom-nz/corsway/internal/config"
 	"github.com/axiom-nz/corsway/internal/proxy"
 )
-
-func init() {
-	// Register additional MIME types
-	mime.AddExtensionType(".js", "application/javascript")
-	mime.AddExtensionType(".css", "text/css")
-	mime.AddExtensionType(".json", "application/json")
-}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
