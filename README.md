@@ -67,7 +67,10 @@ Configuration is handled via command-line flags or environment variables. **Comm
 | `-rate-limit`        | `RATE_LIMIT`        | 20      | Max requests per IP per window                                  |
 | `-rate-limit-window` | `RATE_LIMIT_WINDOW` | 5m      | Duration of rate limit window (e.g. 1m, 1h)                     |
 | `-max-request-bytes` | `MAX_REQUEST_BYTES` | 10MB    | Maximum allowed request body size                               |
+| `-max-response-bytes`| `MAX_RESPONSE_BYTES`| 50MB    | Maximum response body size (`0` = unlimited)                    |
 | `-trust-proxy`       | `TRUST_PROXY`       | false   | Trust X-Forwarded-For headers (use only behind a reverse proxy) |
+| `-allow-private`     | `ALLOW_PRIVATE`     | false   | Allow proxying to private/loopback hosts                        |
+| `-user-agents`       | `USER_AGENTS`       | corsway product token | User-Agent pool: file path (one per line, `#` comments ignored) or comma-separated list; one is chosen at random per request |
 
 ### Examples:
 
@@ -81,7 +84,8 @@ just run 8080 --rate-limit=50 --rate-limit-window=1m --whitelist=https://myapp.c
 *   **Origin Control:** Optional `Origin` allowlist to restrict access to specific domains.
 *   **Rate Limiting:** IP-based limiting to prevent abuse.
 *   **Proxy Support:** Configurable `X-Forwarded-For` support for deployments behind reverse proxies.
-*   **Request Safety:** Enforces limits on request body size.
+*   **Request Safety:** Enforces limits on request and response body size.
+*   **SSRF Protection:** Blocks proxying to loopback, private, and link-local addresses (opt out with `-allow-private`).
 *   **Normalisation:** Handles common malformed URL patterns.
 
 ## Contributing
