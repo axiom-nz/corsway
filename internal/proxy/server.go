@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,10 +15,24 @@ import (
 )
 
 const (
-	defaultUserAgent      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
 	defaultAccept         = "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8"
 	defaultAcceptLanguage = "en-US,en;q=0.9"
 )
+
+// defaultUserAgent is the fallback User-Agent string used when no UserAgents
+// pool is configured: a compatible product token (RFC 9110 §10.1.4),
+// identifying the software rather than impersonating a browser.
+const defaultUserAgent = "Mozilla/5.0 (compatible; corsway/1.0; +https://2677929.xyz/)"
+
+// userAgent returns a User-Agent string, chosen at random from the configured
+// pool, falling back to defaultUserAgent when none is configured.
+func (s *Server) userAgent() string {
+	pool := s.Config.UserAgents
+	if len(pool) == 0 {
+		return defaultUserAgent
+	}
+	return pool[rand.IntN(len(pool))]
+}
 
 // hopByHopHeaders are connection-specific headers that must not be
 // forwarded between the client and the proxied server.
@@ -146,9 +161,27 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	log.Printf("Proxied %d bytes from %q", written, preparedURL)
 }
 
+// forwardedRequestHeaders are inbound request headers forwarded verbatim
+// when present on the incoming request.
+var forwardedRequestHeaders = []string{
+	"Cookie",
+	"Authorization",
+	"Range",
+	"If-None-Match",
+	"If-Modified-Since",
+	"Cache-Control",
+	"Pragma",
+	"X-Requested-With",
+}
+
 func (s *Server) setProxyHeaders(outReq, inReq *http.Request) {
-	// todo: randomised user agent
-	outReq.Header.Set("User-Agent", defaultUserAgent)
+	outReq.Header.Set("User-Agent", s.userAgent())
+
+	for _, h := range forwardedRequestHeaders {
+		if v := inReq.Header.Get(h); v != "" {
+			outReq.Header.Set(h, v)
+		}
+	}
 
 	accept := inReq.Header.Get("Accept")
 	if accept == "" || accept == "*/*" {
