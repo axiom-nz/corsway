@@ -44,8 +44,12 @@ func main() {
 	// Start server
 	handler := proxy.NewProxy(cfg, logger)
 	server := http.Server{
-		Addr:    fmt.Sprintf(":%d", cfg.Port),
-		Handler: handler,
+		Addr:              fmt.Sprintf(":%d", cfg.Port),
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		// WriteTimeout is intentionally unset so streaming responses are not cut off.
+		IdleTimeout: 90 * time.Second,
 	}
 
 	go func() {
