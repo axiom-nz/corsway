@@ -5,6 +5,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -70,6 +71,11 @@ func (s *Server) handleProxy(w http.ResponseWriter, r *http.Request) {
 	s.setCORSHeaders(w, r)
 
 	if r.Method == "OPTIONS" {
+		if method := r.Header.Get("Access-Control-Request-Method"); method != "" &&
+			!slices.Contains(allowedMethods, method) {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -161,8 +167,25 @@ func (s *Server) setProxyHeaders(outReq, inReq *http.Request) {
 	}
 }
 
+// allowedMethods are the HTTP methods accepted in Access-Control-Request-Method
+// preflights and advertised in Access-Control-Allow-Methods.
+var allowedMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
+
 func (s *Server) setCORSHeaders(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Access-Control-Allow-Origin", "*")
+	origin := r.Header.Get("Origin")
+	if slices.Contains(s.Config.OriginWhitelist, origin) {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		// setCORSHeaders runs twice per proxied request (up front, then
+		// again before writing the upstream status); add Vary only when
+		// Origin is absent so it is never duplicated.
+		if !slices.Contains(w.Header().Values("Vary"), "Origin") {
+			w.Header().Add("Vary", "Origin")
+		}
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	} else {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+	}
+	w.Header().Set("Access-Control-Max-Age", "86400")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Expose-Headers", "*")
 
