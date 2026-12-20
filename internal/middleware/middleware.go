@@ -47,10 +47,11 @@ func getClientIP(cfg *config.Config, r *http.Request) string {
 	if cfg.TrustProxy {
 		forwardedFor := r.Header.Get("X-Forwarded-For")
 		if forwardedFor != "" {
-			// If multiple proxies are used, take the first one
-			// If cut fails to find a comma, return the entire string regardless
-			source, _, _ := strings.Cut(forwardedFor, ",")
-			return strings.TrimSpace(source)
+			// If multiple proxies are used, take the rightmost entry, which
+			// is the one appended by the closest (most trusted) proxy.
+			// Split returns the entire string when no comma is present.
+			parts := strings.Split(forwardedFor, ",")
+			return strings.TrimSpace(parts[len(parts)-1])
 		}
 	}
 
