@@ -22,19 +22,28 @@ const (
 	defaultAcceptLanguage = "en-US,en;q=0.9"
 )
 
-// defaultUserAgent is the fallback User-Agent string used when no UserAgents
+// DefaultUserAgent is the fallback User-Agent string used when no UserAgents
 // pool is configured: a compatible product token (RFC 9110 §10.1.4),
 // identifying the software rather than impersonating a browser.
-const defaultUserAgent = "Mozilla/5.0 (compatible; corsway/1.0; +https://2677929.xyz/)"
+const DefaultUserAgent = "Mozilla/5.0 (compatible; corsway/1.0; +https://2677929.xyz/)"
 
-// userAgent returns a User-Agent string, chosen at random from the configured
-// pool, falling back to defaultUserAgent when none is configured.
-func (s *Server) userAgent() string {
-	pool := s.Config.UserAgents
-	if len(pool) == 0 {
-		return defaultUserAgent
+// userAgentPool resolves the User-Agent pool used for outgoing requests: the
+// configured pool, or DefaultUserAgent when none is configured.
+func userAgentPool(cfg *config.Config) []string {
+	if len(cfg.UserAgents) == 0 {
+		return []string{DefaultUserAgent}
 	}
-	return pool[rand.IntN(len(pool))]
+	return cfg.UserAgents
+}
+
+// userAgent returns a User-Agent string. A single-entry pool (the default
+// product token, or one configured string) is returned directly; larger pools
+// pick one at random.
+func (s *Server) userAgent() string {
+	if len(s.UserAgents) == 1 {
+		return s.UserAgents[0]
+	}
+	return s.UserAgents[rand.IntN(len(s.UserAgents))]
 }
 
 // hopByHopHeaders are connection-specific headers that must not be
@@ -54,13 +63,19 @@ type Server struct {
 	Client *http.Client
 	Logger *log.Logger
 
+	// UserAgents is the effective pool, resolved once from Config at
+	// construction so it is never empty.
+	UserAgents []string
+
 	handler http.Handler
 }
 
 func NewProxy(cfg *config.Config, logger *log.Logger, done <-chan struct{}) *Server {
+	pool := userAgentPool(cfg)
 	server := &Server{
-		Config: cfg,
-		Logger: logger,
+		Config:     cfg,
+		Logger:     logger,
+		UserAgents: pool,
 	}
 
 	client := &http.Client{

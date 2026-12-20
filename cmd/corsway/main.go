@@ -30,11 +30,12 @@ func main() {
 	}
 
 	logger := log.New(os.Stdout, "", log.LstdFlags|log.Lshortfile)
-	logger.Printf("Starting server:\n  Port: %d\n  Rate limit: %d\n  Window: %v\n  Max request size: %d\n  Origin Whitelist: %v",
-		cfg.Port, cfg.RateLimit, cfg.RateLimitWindow, cfg.MaxRequestBytes, cfg.OriginWhitelist)
 
 	// Start server
 	handler := proxy.NewProxy(cfg, logger, ctx.Done())
+	logger.Printf("Starting server:\n  Port: %d\n  Rate limit: %d\n  Window: %v\n  Max request size: %d\n  Max response size: %d (0 = unlimited)\n  Origin Whitelist: %v\n  Trust proxy: %v\n  Allow private: %v\n  User agents: %v",
+		cfg.Port, cfg.RateLimit, cfg.RateLimitWindow, cfg.MaxRequestBytes, cfg.MaxResponseBytes, cfg.OriginWhitelist, cfg.TrustProxy, cfg.AllowPrivate, handler.UserAgents)
+
 	server := http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           handler,
